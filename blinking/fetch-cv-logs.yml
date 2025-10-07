@@ -1,0 +1,47 @@
+---
+- name: Fetch CV container logs from remote servers
+  hosts: cv_servers
+  remote_user: vmakevic
+  gather_facts: no
+  
+  vars:
+    containers:
+      - docker-compose_cv-1_1
+      - docker-compose_cv-2_1
+    local_log_dir: "./cv_logs"
+  
+  tasks:
+    - name: Export container logs as blinking user
+      become: yes
+      become_user: blinking
+      shell: |
+        podman logs {{ item }} > /tmp/{{ item }}_{{ inventory_hostname }}.log 2>&1
+      loop: "{{ containers }}"
+      
+    - name: Copy logs to vmakevic home
+      become: yes
+      shell: |
+        cp /tmp/{{ item }}_{{ inventory_hostname }}.log /home/vmakevic/
+        chown vmakevic:vmakevic /home/vmakevic/{{ item }}_{{ inventory_hostname }}.log
+      loop: "{{ containers }}"
+    
+    - name: Create local log directory
+      delegate_to: localhost
+      file:
+        path: "{{ local_log_dir }}"
+        state: directory
+      run_once: yes
+    
+    - name: Fetch logs to local machine
+      fetch:
+        src: "/home/vmakevic/{{ item }}_{{ inventory_hostname }}.log"
+        dest: "{{ local_log_dir }}/{{ item }}_{{ inventory_hostname }}.log"
+        flat: yes
+      loop: "{{ containers }}"
+    
+    - name: Cleanup remote logs
+      file:
+        path: "/home/vmakevic/{{ item }}_{{ inventory_hostname }}.log"
+        state: absent
+      loop: "{{ containers }}"
+      ignore_errors: yes
